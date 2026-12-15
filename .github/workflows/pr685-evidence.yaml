@@ -1,0 +1,38 @@
+name: PR 685 keyword routing evidence
+on:
+  push:
+    branches: [evidence/pr685-keyword-routing]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: candidate
+          ref: 3ed3bdd5ec47632142686fbf50a0f7aa5a66d822
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: kubeflow/mcp-server
+          path: baseline
+          ref: 295bd7b68abacd57087ceca1d906313fce349b42
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Run identical queries against both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp candidate/tests/eval/keyword_routing.py baseline/tests/eval/keyword_routing.py
+          for tree in baseline candidate; do
+            (
+              cd "$tree"
+              echo "## $tree at $(git rev-parse HEAD)"
+              echo
+              uv run --locked --group dev python -m tests.eval.keyword_routing
+              echo
+            ) | tee -a "$GITHUB_STEP_SUMMARY"
+          done
