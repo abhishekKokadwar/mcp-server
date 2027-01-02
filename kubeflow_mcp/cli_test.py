@@ -543,7 +543,7 @@ def test_serve_http_with_incomplete_jwt_env_exits_before_serving(monkeypatch, en
     mock_create_server.assert_not_called()
 
 
-def test_serve_http_exits_when_oidc_discovery_fails(monkeypatch):
+def test_serve_http_exits_when_oidc_discovery_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """An issuer without a JWKS URI must not fall back to serving with no auth."""
     import httpx2
 

@@ -66,21 +66,43 @@ _DISCOVERY_TIMEOUT_SECONDS = 10
 _PUBLIC_URL = re.compile(r"https?://[^\s/?#@\\]+/?", re.IGNORECASE)
 
 
+def _is_trusted_url(url: object) -> bool:
+    """True for HTTPS, or HTTP on this machine, with a host and no credentials.
+
+    Whoever can change the discovery document or the keys on the way can sign tokens, so
+    plain HTTP is only for local development.
+    """
+    try:
+        parsed = httpx2.URL(url)
+    except (httpx2.InvalidURL, TypeError):
+        return False
+    if not parsed.host or parsed.userinfo:
+        return False
+    return parsed.scheme == "https" or (
+        parsed.scheme == "http" and parsed.host in ("localhost", "127.0.0.1", "::1")
+    )
+
+
 def discover_jwks_uri(issuer: str) -> str:
     """Read ``jwks_uri`` from the issuer's OpenID configuration (OIDC Discovery 1.0).
 
     Raises:
-        ValueError: the document cannot be read, names a different issuer, or has no
-            usable ``jwks_uri``. The server then refuses to start instead of running without
-            the JWT checks the operator asked for.
+        ValueError: the issuer is not a trusted URL, or the document cannot be read, names a
+            different issuer, or has no usable ``jwks_uri``. The server then refuses to start
+            instead of running without the JWT checks the operator asked for.
     """
-    url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
     hint = "Set KUBEFLOW_MCP_JWKS_URI to skip discovery, or check KUBEFLOW_MCP_JWT_ISSUER."
+    allowed = "an HTTPS URL without credentials (HTTP only on localhost)"
+    if not _is_trusted_url(issuer):
+        # The value is left out of the message because it may contain credentials.
+        raise ValueError(f"OIDC discovery failed: the issuer must be {allowed}. {hint}")
+    url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
     try:
         response = httpx2.get(url, timeout=_DISCOVERY_TIMEOUT_SECONDS)
         response.raise_for_status()
         doc = response.json()
-    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as e:
+    # OSError: SSL_CERT_FILE names a file that is missing or not a certificate.
+    except (httpx2.HTTPError, httpx2.InvalidURL, OSError, ValueError) as e:
         raise ValueError(f"OIDC discovery failed: could not read {url} ({e}). {hint}") from e
 
     if not isinstance(doc, dict):
@@ -93,13 +115,10 @@ def discover_jwks_uri(issuer: str) -> str:
             f"not {issuer!r}. {hint}"
         )
     jwks_uri = doc.get("jwks_uri")
-    # Keys read over plain HTTP could be swapped on the way, and whoever swaps them can sign
-    # tokens. Only an issuer that is itself on HTTP (local development) may use it.
-    scheme = "https" if issuer.lower().startswith("https://") else "https?"
-    if not isinstance(jwks_uri, str) or not re.match(rf"{scheme}://[^\s/?#]", jwks_uri, re.I):
+    if not _is_trusted_url(jwks_uri):
         raise ValueError(
             f"OIDC discovery failed: {url} has no valid jwks_uri (got {jwks_uri!r}; "
-            f"it must be HTTPS when the issuer is). {hint}"
+            f"it must be {allowed}). {hint}"
         )
     return jwks_uri
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
@@ -209,7 +210,7 @@ class TestBuildAuthProvider:
             pytest.param("mcp.example.com", id="no-scheme"),
         ],
     )
-    def test_public_url_with_more_than_an_origin_is_refused(self, url):
+    def test_public_url_with_more_than_an_origin_is_refused(self, url: str) -> None:
         config = AuthConfig(
             jwks_uri="https://example.com/jwks.json",
             issuer=ISSUER,
@@ -223,7 +224,7 @@ class TestBuildAuthProvider:
     @pytest.mark.parametrize(
         "url", [f"{PUBLIC_URL}/", "http://localhost:8000", "http://[::1]:8000"]
     )
-    def test_public_url_with_only_an_origin_is_accepted(self, url):
+    def test_public_url_with_only_an_origin_is_accepted(self, url: str) -> None:
         config = AuthConfig(
             jwks_uri="https://example.com/jwks.json",
             issuer=ISSUER,
@@ -251,7 +252,7 @@ def _discovery(doc: object = None, error: Exception | None = None) -> MagicMock:
 class TestOIDCDiscovery:
     """An issuer without jwks_uri reads the JWKS location from the issuer, or refuses to start."""
 
-    def test_issuer_without_jwks_uri_discovers_it(self):
+    def test_issuer_without_jwks_uri_discovers_it(self) -> None:
         get = _discovery()
         with patch("kubeflow_mcp.core.auth.httpx2.get", get):
             provider = build_auth_provider(AuthConfig(issuer=ISSUER, audience=AUDIENCE))
@@ -261,7 +262,7 @@ class TestOIDCDiscovery:
         get.assert_called_once()
         assert get.call_args.args[0] == DISCOVERY_URL
 
-    def test_issuer_that_ends_in_a_slash_is_discovered(self):
+    def test_issuer_that_ends_in_a_slash_is_discovered(self) -> None:
         get = _discovery({"issuer": f"{ISSUER}/", "jwks_uri": DISCOVERED_JWKS})
         with patch("kubeflow_mcp.core.auth.httpx2.get", get):
             provider = build_auth_provider(AuthConfig(issuer=f"{ISSUER}/", audience=AUDIENCE))
@@ -273,7 +274,7 @@ class TestOIDCDiscovery:
     @pytest.mark.parametrize(
         ("configured", "named"), [(f"{ISSUER}/", ISSUER), (ISSUER, f"{ISSUER}/")]
     )
-    def test_trailing_slash_mismatch_refuses_to_start(self, configured, named):
+    def test_trailing_slash_mismatch_refuses_to_start(self, configured: str, named: str) -> None:
         # The verifier compares ``iss`` exactly, so this server would reject every token.
         get = _discovery({"issuer": named, "jwks_uri": DISCOVERED_JWKS})
         with (
@@ -282,7 +283,7 @@ class TestOIDCDiscovery:
         ):
             build_auth_provider(AuthConfig(issuer=configured, audience=AUDIENCE))
 
-    def test_explicit_jwks_uri_skips_discovery(self):
+    def test_explicit_jwks_uri_skips_discovery(self) -> None:
         get = _discovery()
         config = AuthConfig(
             jwks_uri="https://example.com/jwks.json", issuer=ISSUER, audience=AUDIENCE
@@ -293,7 +294,7 @@ class TestOIDCDiscovery:
         assert provider.jwks_uri == "https://example.com/jwks.json"
         get.assert_not_called()
 
-    def test_issuer_without_audience_is_refused_before_any_request(self):
+    def test_issuer_without_audience_is_refused_before_any_request(self) -> None:
         get = _discovery()
         with (
             patch("kubeflow_mcp.core.auth.httpx2.get", get),
@@ -302,7 +303,7 @@ class TestOIDCDiscovery:
             build_auth_provider(AuthConfig(issuer=ISSUER))
         get.assert_not_called()
 
-    def test_issuer_wins_over_api_key_like_jwks_uri_does(self):
+    def test_issuer_wins_over_api_key_like_jwks_uri_does(self) -> None:
         with patch("kubeflow_mcp.core.auth.httpx2.get", _discovery()):
             provider = build_auth_provider(
                 AuthConfig(auth_token="t", issuer=ISSUER, audience=AUDIENCE)
@@ -310,7 +311,7 @@ class TestOIDCDiscovery:
 
         assert isinstance(provider, StrictJWTVerifier)
 
-    def test_public_url_works_with_a_discovered_jwks(self):
+    def test_public_url_works_with_a_discovered_jwks(self) -> None:
         config = AuthConfig(issuer=ISSUER, audience=AUDIENCE, public_url=PUBLIC_URL)
         with patch("kubeflow_mcp.core.auth.httpx2.get", _discovery()):
             provider = build_auth_provider(config)
@@ -347,17 +348,27 @@ class TestOIDCDiscovery:
             ),
             pytest.param(
                 _discovery({"issuer": ISSUER, "jwks_uri": "http://idp.example.com/certs"}),
-                "must be HTTPS",
-                id="http-jwks-uri-for-https-issuer",
+                "must be an HTTPS URL",
+                id="http-jwks-uri",
             ),
             pytest.param(
                 _discovery({"issuer": ISSUER, "jwks_uri": "https:///certs"}),
                 "no valid jwks_uri",
                 id="jwks-uri-without-host",
             ),
+            pytest.param(
+                _discovery({"issuer": ISSUER, "jwks_uri": "https://:443/certs"}),
+                "no valid jwks_uri",
+                id="jwks-uri-with-only-a-port",
+            ),
+            pytest.param(
+                _discovery({"issuer": ISSUER, "jwks_uri": "https://idp.example.com:bad/certs"}),
+                "no valid jwks_uri",
+                id="jwks-uri-with-a-bad-port",
+            ),
         ],
     )
-    def test_discovery_failure_refuses_to_start(self, get, reason):
+    def test_discovery_failure_refuses_to_start(self, get: MagicMock, reason: str) -> None:
         with (
             patch("kubeflow_mcp.core.auth.httpx2.get", get),
             pytest.raises(ValueError, match="OIDC discovery failed") as exc,
@@ -367,8 +378,9 @@ class TestOIDCDiscovery:
         assert reason in str(exc.value)
         assert "KUBEFLOW_MCP_JWKS_URI" in str(exc.value)
 
-    def test_http_issuer_may_use_an_http_jwks_uri(self):
-        issuer = "http://localhost:8080/realms/dev"
+    @pytest.mark.parametrize("host", ["localhost:8080", "127.0.0.1:8080", "[::1]:8080"])
+    def test_http_is_allowed_on_localhost(self, host: str) -> None:
+        issuer = f"http://{host}/realms/dev"
         get = _discovery({"issuer": issuer, "jwks_uri": f"{issuer}/certs"})
         with patch("kubeflow_mcp.core.auth.httpx2.get", get):
             provider = build_auth_provider(AuthConfig(issuer=issuer, audience=AUDIENCE))
@@ -376,17 +388,40 @@ class TestOIDCDiscovery:
         assert provider.jwks_uri == f"{issuer}/certs"
 
     @pytest.mark.parametrize("auth_token", [None, "t"])
-    def test_audience_without_issuer_is_refused(self, auth_token):
+    def test_audience_without_issuer_is_refused(self, auth_token: str | None) -> None:
         # It used to be ignored, so the server started without the JWT checks.
         with pytest.raises(ValueError, match="KUBEFLOW_MCP_JWT_ISSUER"):
             build_auth_provider(AuthConfig(auth_token=auth_token, audience=AUDIENCE))
 
-    def test_malformed_issuer_url_refuses_to_start(self):
-        # Not mocked: httpx2 rejects the URL before it opens a connection.
-        with pytest.raises(ValueError, match="OIDC discovery failed.*Invalid port"):
-            build_auth_provider(
-                AuthConfig(issuer="https://keycloak.example.com:notaport", audience=AUDIENCE)
-            )
+    @pytest.mark.parametrize(
+        "issuer",
+        [
+            pytest.param("http://idp.example.com", id="http"),
+            pytest.param("http://localhost.example.com", id="http-localhost-prefix"),
+            pytest.param("http://localhost@idp.example.com", id="http-localhost-as-user"),
+            pytest.param("https://user:hunter2@idp.example.com", id="credentials"),
+            pytest.param("https://user:hunter2@idp.example.com:bad", id="bad-port"),
+            pytest.param("idp.example.com", id="no-scheme"),
+        ],
+    )
+    def test_untrusted_issuer_url_is_refused_before_any_request(self, issuer: str) -> None:
+        get = _discovery({"issuer": issuer, "jwks_uri": DISCOVERED_JWKS})
+        with (
+            patch("kubeflow_mcp.core.auth.httpx2.get", get),
+            pytest.raises(ValueError, match="the issuer must be an HTTPS URL") as exc,
+        ):
+            build_auth_provider(AuthConfig(issuer=issuer, audience=AUDIENCE))
+
+        get.assert_not_called()
+        assert "hunter2" not in str(exc.value)
+
+    def test_missing_ca_file_refuses_to_start(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Not mocked: httpx2 reads the CA file before it opens a connection.
+        monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+        with pytest.raises(ValueError, match="OIDC discovery failed: could not read"):
+            build_auth_provider(AuthConfig(issuer=ISSUER, audience=AUDIENCE))
 
 
 class TestJWTVerification:

@@ -106,13 +106,14 @@ server would otherwise accept any token the provider signs, including tokens it
 issued to other applications. Use the issuer exactly as it appears in the tokens'
 `iss` claim, and as the audience the value the provider puts in `aud` for tokens
 meant for this server (usually the client ID or API identifier you registered for
-it), not one shared with other applications. Tokens must also carry an `exp` claim.
+it), not one shared with other applications. Tokens must also carry an `exp` claim
+and be signed with RS256.
 
 The server reads the JWKS URI from `{issuer}/.well-known/openid-configuration` at
 startup, so the pod needs network access to the issuer and to the JWKS URI, and a pod
-that restarts while the provider is down exits until it is back. To start without that
-request, or if the provider has no discovery document, also uncomment
-`KUBEFLOW_MCP_JWKS_URI`.
+that restarts while the provider is down exits until it is back. Discovery needs an
+HTTPS issuer. To start without that request, or if the provider has no discovery
+document, also uncomment `KUBEFLOW_MCP_JWKS_URI`.
 
 JWT takes precedence over the shared token, so once JWT works, remove the
 `KUBEFLOW_MCP_AUTH_TOKEN` entry from `manifests.yaml` and apply again. Delete the
@@ -176,7 +177,7 @@ the issuer's discovery document, or the document names another issuer. The messa
 says which. The issuer must match exactly, including any trailing slash.
 
 **JWT requests return 401** — the token was issued for another audience or by
-another issuer, has no `exp`, or has expired. Compare its `iss` and `aud` claims
+another issuer, has no `exp`, has expired, or is not signed with RS256. Compare its `iss` and `aud` claims
 with `KUBEFLOW_MCP_JWT_ISSUER` and `KUBEFLOW_MCP_JWT_AUDIENCE`.
 
 **Pod stuck in `CreateContainerConfigError`** — the `kubeflow-mcp-auth` Secret does
