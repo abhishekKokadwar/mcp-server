@@ -154,7 +154,7 @@ spec:
             #   value: https://idp.example.com
             # - name: KUBEFLOW_MCP_JWT_AUDIENCE
             #   value: kubeflow-mcp
-            # Optional, only if the provider has no OpenID discovery document:
+            # Optional, skips reading it from the issuer at startup:
             # - name: KUBEFLOW_MCP_JWKS_URI
             #   value: https://idp.example.com/.well-known/jwks.json
             - name: HOME

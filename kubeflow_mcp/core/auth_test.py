@@ -345,6 +345,16 @@ class TestOIDCDiscovery:
                 "no valid jwks_uri",
                 id="non-http-jwks-uri",
             ),
+            pytest.param(
+                _discovery({"issuer": ISSUER, "jwks_uri": "http://idp.example.com/certs"}),
+                "must be HTTPS",
+                id="http-jwks-uri-for-https-issuer",
+            ),
+            pytest.param(
+                _discovery({"issuer": ISSUER, "jwks_uri": "https:///certs"}),
+                "no valid jwks_uri",
+                id="jwks-uri-without-host",
+            ),
         ],
     )
     def test_discovery_failure_refuses_to_start(self, get, reason):
@@ -356,6 +366,20 @@ class TestOIDCDiscovery:
 
         assert reason in str(exc.value)
         assert "KUBEFLOW_MCP_JWKS_URI" in str(exc.value)
+
+    def test_http_issuer_may_use_an_http_jwks_uri(self):
+        issuer = "http://localhost:8080/realms/dev"
+        get = _discovery({"issuer": issuer, "jwks_uri": f"{issuer}/certs"})
+        with patch("kubeflow_mcp.core.auth.httpx2.get", get):
+            provider = build_auth_provider(AuthConfig(issuer=issuer, audience=AUDIENCE))
+
+        assert provider.jwks_uri == f"{issuer}/certs"
+
+    @pytest.mark.parametrize("auth_token", [None, "t"])
+    def test_audience_without_issuer_is_refused(self, auth_token):
+        # It used to be ignored, so the server started without the JWT checks.
+        with pytest.raises(ValueError, match="KUBEFLOW_MCP_JWT_ISSUER"):
+            build_auth_provider(AuthConfig(auth_token=auth_token, audience=AUDIENCE))
 
     def test_malformed_issuer_url_refuses_to_start(self):
         # Not mocked: httpx2 rejects the URL before it opens a connection.

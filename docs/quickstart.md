@@ -239,7 +239,8 @@ kubeflow-mcp serve --transport http
 
 The server reads the JWKS location from `https://auth.example.com/.well-known/openid-configuration`
 at startup, and refuses to start if that fails or the document names another issuer. Set
-`KUBEFLOW_MCP_JWKS_URI` to skip discovery, for example when the provider has no discovery document.
+`KUBEFLOW_MCP_JWKS_URI` to skip discovery, for example when the provider has no discovery document
+or the server must be able to restart while the provider is down.
 
 The issuer and audience are both required: without either the server refuses to start,
 because it would otherwise accept any token the identity provider signs, including tokens issued
@@ -351,8 +352,8 @@ make inspector
 | `HTTP 403` from a browser-based client | `Origin` header not in allowlist | Add to `KUBEFLOW_MCP_ALLOWED_ORIGINS`; host and origin allowlists are independent |
 | `HTTP 401 Unauthorized` | Wrong bearer token | Verify `KUBEFLOW_MCP_AUTH_TOKEN` matches the token sent by the client |
 | `HTTP 401 Unauthorized` with a JWT | The token was issued for another audience or by another issuer, has no `exp`, or is expired or not yet valid | Compare the token's `iss` and `aud` claims with `KUBEFLOW_MCP_JWT_ISSUER` and `KUBEFLOW_MCP_JWT_AUDIENCE`, and check its `exp` and `nbf` |
-| Server exits with `JWT auth needs an issuer and an audience` | `KUBEFLOW_MCP_JWKS_URI` or `KUBEFLOW_MCP_JWT_ISSUER` is set without both `KUBEFLOW_MCP_JWT_ISSUER` and `KUBEFLOW_MCP_JWT_AUDIENCE` | Set both to the `iss` and `aud` values your identity provider puts in tokens for this server |
-| Server exits with `OIDC discovery failed` | The server could not read `{issuer}/.well-known/openid-configuration`, or the document names another issuer or has no `jwks_uri` | Check that `KUBEFLOW_MCP_JWT_ISSUER` is the exact issuer URL and reachable from the server, or set `KUBEFLOW_MCP_JWKS_URI` to skip discovery |
+| Server exits with `JWT auth needs an issuer and an audience` | A JWT setting is present, but not both `KUBEFLOW_MCP_JWT_ISSUER` and `KUBEFLOW_MCP_JWT_AUDIENCE` | Set both to the `iss` and `aud` values your identity provider puts in tokens for this server |
+| Server exits with `OIDC discovery failed` | The server could not read `{issuer}/.well-known/openid-configuration`, or the document names another issuer or has no valid `jwks_uri` (HTTPS when the issuer is) | Check that `KUBEFLOW_MCP_JWT_ISSUER` is the exact issuer URL and reachable from the server, or set `KUBEFLOW_MCP_JWKS_URI` to skip discovery |
 | Connection refused on port 8000 | Server started with `stdio` not `http` | Restart with `--transport http` |
 | Agent says "no tools available" | Client config points to wrong URL | Check client URL; test with `curl http://localhost:8000/health` |
 | Pod stuck in `CreateContainerConfigError` | `kubeflow-mcp-auth` Secret not created | Create the Secret before applying manifests (see [`examples/kubernetes/`](../examples/kubernetes/)) |

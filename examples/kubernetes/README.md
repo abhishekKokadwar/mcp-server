@@ -101,7 +101,7 @@ kubectl apply -k examples/kubernetes
 kubectl rollout status deploy/kubeflow-mcp -n "$NAMESPACE"
 ```
 
-Both are required. With only the issuer the pod exits at startup, because the
+Both are required. With only one of them the pod exits at startup, because the
 server would otherwise accept any token the provider signs, including tokens it
 issued to other applications. Use the issuer exactly as it appears in the tokens'
 `iss` claim, and as the audience the value the provider puts in `aud` for tokens
@@ -109,8 +109,10 @@ meant for this server (usually the client ID or API identifier you registered fo
 it), not one shared with other applications. Tokens must also carry an `exp` claim.
 
 The server reads the JWKS URI from `{issuer}/.well-known/openid-configuration` at
-startup, so the pod needs network access to the issuer and to the JWKS URI. If the
-provider has no discovery document, also uncomment `KUBEFLOW_MCP_JWKS_URI`.
+startup, so the pod needs network access to the issuer and to the JWKS URI, and a pod
+that restarts while the provider is down exits until it is back. To start without that
+request, or if the provider has no discovery document, also uncomment
+`KUBEFLOW_MCP_JWKS_URI`.
 
 JWT takes precedence over the shared token, so once JWT works, remove the
 `KUBEFLOW_MCP_AUTH_TOKEN` entry from `manifests.yaml` and apply again. Delete the
@@ -166,9 +168,8 @@ Set `KUBEFLOW_MCP_PERSONA` to `data-scientist` or higher.
 token than the one stored in the Secret.
 
 **The pod exits at startup with `JWT auth needs an issuer and an audience`** —
-`KUBEFLOW_MCP_JWT_ISSUER` or `KUBEFLOW_MCP_JWKS_URI` is set, but not both
-`KUBEFLOW_MCP_JWT_ISSUER` and `KUBEFLOW_MCP_JWT_AUDIENCE`. Set both, as shown in the
-JWT section above.
+a JWT setting is present, but not both `KUBEFLOW_MCP_JWT_ISSUER` and
+`KUBEFLOW_MCP_JWT_AUDIENCE`. Set both, as shown in the JWT section above.
 
 **The pod exits at startup with `OIDC discovery failed`** — the server could not read
 the issuer's discovery document, or the document names another issuer. The message

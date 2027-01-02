@@ -57,7 +57,8 @@ logger = logging.getLogger(__name__)
 # so a token without ``exp`` would never expire. Allow a minute of clock skew.
 _TIME_CLAIMS = JWTClaimsRegistry(leeway=60, exp={"essential": True})
 
-# Bounds how long startup waits on a slow or unreachable identity provider.
+# Per network step (connect, each read), so an unreachable identity provider fails startup
+# quickly. It is not a limit on the whole request.
 _DISCOVERY_TIMEOUT_SECONDS = 10
 
 # Scheme, host and optional port only. Anything after them would end up inside the
@@ -70,7 +71,7 @@ def discover_jwks_uri(issuer: str) -> str:
 
     Raises:
         ValueError: the document cannot be read, names a different issuer, or has no
-            ``jwks_uri``. The server then refuses to start instead of running without
+            usable ``jwks_uri``. The server then refuses to start instead of running without
             the JWT checks the operator asked for.
     """
     url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
@@ -92,8 +93,14 @@ def discover_jwks_uri(issuer: str) -> str:
             f"not {issuer!r}. {hint}"
         )
     jwks_uri = doc.get("jwks_uri")
-    if not isinstance(jwks_uri, str) or not jwks_uri.startswith(("https://", "http://")):
-        raise ValueError(f"OIDC discovery failed: {url} has no valid jwks_uri. {hint}")
+    # Keys read over plain HTTP could be swapped on the way, and whoever swaps them can sign
+    # tokens. Only an issuer that is itself on HTTP (local development) may use it.
+    scheme = "https" if issuer.lower().startswith("https://") else "https?"
+    if not isinstance(jwks_uri, str) or not re.match(rf"{scheme}://[^\s/?#]", jwks_uri, re.I):
+        raise ValueError(
+            f"OIDC discovery failed: {url} has no valid jwks_uri (got {jwks_uri!r}; "
+            f"it must be HTTPS when the issuer is). {hint}"
+        )
     return jwks_uri
 
 
@@ -151,8 +158,8 @@ def build_auth_provider(auth_config: AuthConfig) -> AuthProvider | None:
     """Build the appropriate auth provider from config, or None if auth is disabled.
 
     Raises:
-        ValueError: ``jwks_uri`` or ``issuer`` is set without both ``issuer`` and
-            ``audience``, OIDC discovery of the JWKS fails, or ``public_url`` is set
+        ValueError: ``jwks_uri``, ``issuer`` or ``audience`` is set without both
+            ``issuer`` and ``audience``, OIDC discovery of the JWKS fails, or ``public_url`` is set
             without JWT auth or is more than a scheme, host and port.
     """
     if auth_config.public_url and not _PUBLIC_URL.fullmatch(auth_config.public_url):
@@ -162,9 +169,9 @@ def build_auth_provider(auth_config: AuthConfig) -> AuthProvider | None:
             "clients use (for example https://mcp.example.com), without a path, query, fragment "
             "or credentials: the server appends /mcp itself."
         )
-    # Setting either one asks for JWT auth. Before discovery, an issuer without a
-    # jwks_uri was ignored and the server could start with no auth at all.
-    jwt_requested = bool(auth_config.jwks_uri or auth_config.issuer)
+    # Setting any of them asks for JWT auth. Ignoring an incomplete set would start the
+    # server with no auth at all.
+    jwt_requested = bool(auth_config.jwks_uri or auth_config.issuer or auth_config.audience)
     if auth_config.public_url and not jwt_requested:
         raise ValueError(
             "KUBEFLOW_MCP_PUBLIC_URL (auth.public_url) only works with JWT auth: it publishes "
